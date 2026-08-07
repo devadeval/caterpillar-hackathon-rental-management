@@ -1,0 +1,55 @@
+version: '3.8'
+
+services:
+  db:
+    # We will use SQLite locally as requested, so no postgres container for now.
+    # But leaving this placeholder comment to swap to PostgreSQL later.
+    image: postgres:15
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: rental_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    profiles: ["production"] # Only runs if profile is activated, we use SQLite for prototype
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: 
+      context: ./backend
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./backend:/app
+      # Share media directory with ml_service so they can access the same uploaded CSV files if needed
+      - shared_media:/app/media
+    ports:
+      - "8000:8000"
+    environment:
+      - REDIS_URL=redis://redis:6379/1
+      - ML_SERVICE_URL=http://ml_service:8001
+      - DEBUG=True
+      - SECRET_KEY=django-insecure-prototype-key
+    depends_on:
+      - redis
+
+  ml_service:
+    build:
+      context: ./ml_service
+    command: uvicorn main:app --host 0.0.0.0 --port 8001 --reload
+    volumes:
+      - ./ml_service:/app
+      - shared_media:/app/media
+    ports:
+      - "8001:8001"
+    environment:
+      - MEDIA_ROOT=/app/media
+
+volumes:
+  postgres_data:
+  shared_media:
